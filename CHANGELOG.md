@@ -26,6 +26,8 @@ Forecasts against Autoregressive Benchmarks".
 - `rolling_ridge` keeps the increment weights (`ForecastPath.weights`).
 - `from_forecasts` takes `sigma2` (and optional `influence`); the old keyword `sigma2_w` is
   still accepted.
+- Requires Python 3.10 or later (3.9 reached end of life in October 2025 and is no longer
+  available on GitHub's test runners); tested on 3.10 to 3.14.
 - New example `examples/ridge_example.py`; links point to the two papers' replication
   repositories.
 
