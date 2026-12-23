@@ -161,11 +161,11 @@ with a deprecation warning. See `CHANGELOG.md`.
 ## References
 
 Fallahgoul, H. (2026a). Noise-Corrected Tests for High-Dimensional Forecasting Models.
-Working paper, Monash University. Replication code:
+Working paper, Monash University. https://ssrn.com/abstract=7610138. Replication code:
 https://github.com/hfallahgoul/high-dimensional-forecast-tests
 
 Fallahgoul, H. (2026b). Testing High-Dimensional Forecasts against Autoregressive Benchmarks.
-Working paper, Monash University. Replication code:
+Working paper, Monash University. https://ssrn.com/abstract=7856521. Replication code:
 https://github.com/hfallahgoul/ar-benchmark-forecast-tests
 
 ## Licence

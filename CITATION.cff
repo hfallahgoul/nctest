@@ -18,6 +18,7 @@ preferred-citation:
       affiliation: Monash University
   year: 2026
   notes: "Working paper"
+  url: "https://ssrn.com/abstract=7610138"
 references:
   - type: article
     title: "Testing High-Dimensional Forecasts against Autoregressive Benchmarks"
@@ -27,3 +28,4 @@ references:
         affiliation: Monash University
     year: 2026
     notes: "Working paper"
+    url: "https://ssrn.com/abstract=7856521"
