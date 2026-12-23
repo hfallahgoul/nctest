@@ -1,4 +1,8 @@
-"""Design matrices for the HAR comparison of the paper's Section 6."""
+"""Design matrices for a HAR benchmark and own-lag candidate.
+
+The HAR regresses on lags of the target, so the fixed-weight noise correction is miscentred in
+this design (Fallahgoul 2026b). The function is kept for constructing the design; compare
+reports a note when the benchmark is an array of regressors."""
 import numpy as np
 
 

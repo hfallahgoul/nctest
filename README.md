@@ -6,10 +6,10 @@ When a benchmark forecast is enlarged with many predictors and fitted by ridge, 
 Clark–West test asks whether the extra predictors carry any signal. A forecaster usually wants
 to know something else: whether the enlarged model forecasts better once its estimation noise
 is paid for. The two questions have different answers when the model is large relative to
-the estimation window. `nctest` implements the noise-corrected (CC) test of Fallahgoul (2026),
-which targets the second question, and reports it next to Diebold–Mariano and Clark–West.
-The Diebold–Mariano and Clark–West tests are also available on their own, for any pair of
-forecasts.
+the estimation window. `nctest` implements the noise-corrected (NC) test of Fallahgoul
+(2026a), which targets the second question, and reports it next to Diebold–Mariano and
+Clark–West. The Diebold–Mariano and Clark–West tests are also available on their own, for
+any pair of forecasts.
 
 ## Install
 
@@ -19,41 +19,42 @@ pip install nctest
 
 The only dependency is NumPy.
 
-## Example: a HAR benchmark enlarged with extra lags
+## Example: a rolling-mean benchmark against ridge on 120 predictors
 
 ```python
 import numpy as np
 import nctest
 
-x = np.log(rv)                                   # daily realized variance, your data
-y, H, X = nctest.har_design(x, extra_lags=24)    # HAR regressors and lags 2..25
-res = nctest.compare(y, X, benchmark=H, window=250, penalty=0.01)
+g = np.random.default_rng(0)
+X = g.standard_normal((1500, 120))       # row t holds the predictors used to forecast y[t]
+y = 0.5 + g.standard_normal(1500)        # the predictors carry no signal
+res = nctest.compare(y, X, benchmark="mean", window=120, penalty=1.0)
 print(res)
 ```
 
-On a simulated series where the HAR is the true model (`examples/har_example.py`):
-
 ```
 Noise-corrected test of predictive ability
-  forecasts n = 3725, Bartlett bandwidth = 9
-  window T = 250, features P = 24, penalty z = 0.01 (ztil = zT/P = 0.104167)
-  MSPE benchmark 0.179374, candidate 0.197627, gap -0.1018
-  mean Psihat 0.1042, sanity ratio R 0.96
+  forecasts n = 1380
+  window T = 120, features P = 120, penalty z = 1 (ztil = zT/P = 1)
+  MSPE benchmark 0.957577, candidate 1.12337, gap -0.1731
+  sigma2 0.96153, mean Psihat 0.1764, sanity ratio R 0.94
 
-  statistic                            t   p-value
-  Diebold-Mariano                  -9.80    1.0000
-  Clark-West                       -0.49    0.6872
-  CC, window variance              -0.05    0.5200
-  CC, difference variance          -3.06    0.9989
+  statistic                                t   p-value
+  Diebold-Mariano                      -7.67    1.0000
+  Clark-West                           -0.28    0.6084
+  NC, plug-in variance                  0.18    0.4299
+  NC, Bartlett HAC (b = 120)            0.24    0.4048
 
   * exceeds the one-sided 5% critical value 1.645; p-values are one-sided
-  decision (reject only if both CC tests reject): do not reject H0
+  decision (NC, plug-in variance): do not reject H0
 ```
 
-The summary also prints notes on the sanity ratio and the bandwidth condition when they apply.
-`res.reject` is the decision of the intersection rule (both CC statistics reject at 5%).
-The other fields of `res` hold every statistic and its one-sided p-value, the sanity ratio
-and the out-of-sample mean-square gap.
+The enlarged model loses 17 percent of the benchmark's accuracy to estimation noise, which
+the Diebold–Mariano test reports as a large significant loss. The NC test, which pays for the
+noise, does not reject, as it should when the predictors carry no signal. `res.reject` is the
+decision of the NC test with the plug-in variance; the other fields of `res` hold every
+statistic, its one-sided p-value, the sanity ratio and the out-of-sample mean-square gap
+(`examples/ridge_example.py`).
 
 ## Diebold–Mariano and Clark–West on their own
 
@@ -98,51 +99,74 @@ estimation window in use; the noise-corrected test answers the second question.
 
 ## What `compare` does
 
-Row `t` of `X` and of the benchmark matrix `H` holds the predictors used to forecast `y[t]`,
-so lag them before the call. At each origin the benchmark is fitted by least squares on the
-last `window` observations. The candidate adds a ridge fit of the benchmark's residuals on
-the extra predictors, residualised on the benchmark regressors, with penalty `z` in
+Row `t` of `X` holds the predictors used to forecast `y[t]`, so lag them before the call. At
+each origin the benchmark is fitted on the last `window` observations: zero (`"zero"`), the
+rolling mean (`"mean"`), or a least-squares regression on the columns of an array. The
+candidate adds a ridge fit of the benchmark's residuals on the extra predictors,
+residualised on the benchmark regressors, with penalty `z` in
 
 $$\frac1T\sum_s (\hat u_s - \tilde x_s'\gamma)^2 + z\|\gamma\|^2 .$$
 
 The two models are nested, and the candidate's increment is linear in the training targets,
-$\hat y_{2,t}-\hat y_{1,t}=a_t'Y_{t-1}$. The test statistic is built from
+$\hat y_{2,t}-\hat y_{1,t}=a_t'Y$. The test statistic is built from
 
-$$d^{CC}_t = e_{1,t}^2 - e_{2,t}^2 + \hat\sigma^2_t\,\hat\Psi_t, \qquad \hat\Psi_t = \|a_t\|^2,$$
+$$d^{NC}_t = e_{1,t}^2 - e_{2,t}^2 + \hat\sigma^2\,\hat\Psi_t, \qquad \hat\Psi_t = \|a_t\|^2,$$
 
-studentised by a Bartlett long-run variance. `benchmark` may also be `"mean"` (rolling mean)
-or `"zero"`.
+with $\hat\sigma^2$ the full-sample variance estimator of the benchmark (`sigma2_global`). For
+the zero and rolling-mean benchmarks the statistic is studentised by the plug-in variance of
+the paper's Theorems 2 and 3 (`nc_plugin`): given the design, $\sqrt n\,\bar d^{NC}$ is a
+quadratic form $Y'BY$, and its variance $2\sigma^4\|B\|_F^2+\kappa_4\sum_s B_{ss}^2$ is
+estimated without choosing a bandwidth. The Bartlett version (bandwidth $T$ by default) is
+reported beside it; in the paper's simulations it over-rejects when the noise is a large
+share of the forecast increment, so the plug-in version is the one to use.
+
+## Benchmarks that regress on the target's own lags
+
+The correction is exact when the forecast weights do not depend on the targets they
+multiply: a zero or rolling-mean benchmark, or a regression on exogenous columns. When the
+benchmark regresses on lags of the target (an AR or HAR benchmark), it is not: the weights
+move with the innovations and $d^{NC}$ is miscentred. Fallahgoul (2026b) gives the corrected
+encompassing test for that case; it is planned for nctest 0.4. Until then `compare` accepts
+an array of benchmark regressors, reports only the Bartlett version, and prints a note.
+`har_design` and `examples/har_example.py` show the mechanics of a HAR design.
 
 ## Your own forecasts
 
 If your models are linear smoothers of the training targets but not ridge, compute the
-weights $a_t$ yourself and call
+weights $a_t$ on each window yourself and call
 
 ```python
-res = nctest.from_forecasts(y, yhat1, yhat2, psi=nctest.psihat(A), sigma2_w=s2w)
+res = nctest.nc_plugin(y, origin, A, benchmark="mean")    # A[i] @ y[origin[i]-T:origin[i]]
 ```
 
-The building blocks (`cc_test`, `sigma2_window`, `sigma2_difference`,
-`sanity_ratio`, `intersection`, `bartlett_lrv`) are exported for custom designs.
+for the plug-in test, or `nctest.from_forecasts(y, yhat1, yhat2, psi=nctest.psihat(A),
+sigma2=s2, influence=h)` for the Bartlett version with a full-sample `s2, _, h =
+nctest.sigma2_global(y, "mean")`.
 
 ## Reading the output
 
-- **Sanity ratio R.** With exogenous benchmark regressors R cannot fall below one in
-  population. When the benchmark regresses on the target's own past, as a HAR does, its null
-  value is $\kappa_a$, about 0.94, and R should be compared with that. A value well below
-  the relevant reference means the correction exceeds the forecast increment, which biases
-  $t_{CC}$ upward. Where $\hat\Psi$ is close to zero, R carries little information.
-- **Bandwidth condition.** The paper's sufficient condition is $T=o(n^{1/3})$. Most
-  applications violate it; the paper's simulations measure size in that regime.
-- **Own-lag designs.** When the extra predictors are lags of the target, as in the HAR
-  example, the correction is accurate only to the extent the paper's scope condition holds;
-  the paper measures it for designs of this kind. A HAR benchmark enlarged with predictors
-  from outside the target's history is the design to avoid.
+- **Sanity ratio R** $=\overline{\Delta^2}/(\hat\sigma^2\,\overline{\hat\Psi})$. With a zero,
+  rolling-mean or exogenous benchmark it is at least one in population, with equality when
+  the extra predictors carry no signal; a value well below one means the correction exceeds
+  the forecast increment. Where $\hat\Psi$ is close to zero, R carries little information.
 
-## Reference
+## Changes in 0.3.0
 
-Fallahgoul, H. (2026). Noise-Corrected Tests for High-Dimensional Forecasting Models.
-Replication package: https://github.com/hfallahgoul/noise-corrected-tests
+The test is now called NC, as in the paper (it was CC). `compare` uses the full-sample
+variance estimator and the plug-in variance; the window and difference estimators and the
+intersection rule of 0.1–0.2 are no longer used by `compare`, but `sigma2_window`,
+`sigma2_difference`, `intersection` and `dm_cw` are still exported, and `cc_test` still works
+with a deprecation warning. See `CHANGELOG.md`.
+
+## References
+
+Fallahgoul, H. (2026a). Noise-Corrected Tests for High-Dimensional Forecasting Models.
+Working paper, Monash University. Replication code:
+https://github.com/hfallahgoul/high-dimensional-forecast-tests
+
+Fallahgoul, H. (2026b). Testing High-Dimensional Forecasts against Autoregressive Benchmarks.
+Working paper, Monash University. Replication code:
+https://github.com/hfallahgoul/ar-benchmark-forecast-tests
 
 ## Licence
 

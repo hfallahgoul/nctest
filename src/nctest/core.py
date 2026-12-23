@@ -1,19 +1,28 @@
-"""Building blocks of the noise-corrected test.
+"""Building blocks of the noise-corrected (NC) test.
 
-Notation follows Fallahgoul (2026). At each forecast origin t the benchmark forecast is
-yhat1_t and the candidate forecast is yhat2_t. Both are linear in the T training targets, so
-the increment yhat2_t - yhat1_t = a_t' Y_{t-1} for a weight vector a_t fixed by the design and
-the penalty. Then
+Notation follows Fallahgoul (2026a), "Noise-Corrected Tests for High-Dimensional Forecasting
+Models". At each forecast origin t the benchmark forecast is yhat1_t and the candidate
+forecast is yhat2_t. Both are linear in the training targets, so the increment
+yhat2_t - yhat1_t = a_t' Y for a weight vector a_t fixed by the design and the penalty. Then
 
     Psihat_t = ||a_t||^2
     d^DM_t   = e1_t^2 - e2_t^2
     d^CW_t   = e1_t^2 - [e2_t^2 - (yhat1_t - yhat2_t)^2]
-    d^CC_t   = e1_t^2 - e2_t^2 + sigma2_t * Psihat_t
+    d^NC_t   = e1_t^2 - e2_t^2 + sigma2 * Psihat_t
 
-and the corrected test rejects H0: 2E[fg] <= E[g^2] when t_CC exceeds the one-sided normal
-critical value.
+and the test rejects H0: 2E[fg] <= E[g^2] when t_NC exceeds the one-sided normal critical
+value. The paper's primary studentisation is the bandwidth-free plug-in variance of its
+Theorems 2 and 3 (nc_plugin), which uses the exact linear-quadratic form of the statistic
+given the design; nc_test studentises with a Bartlett long-run variance instead.
+
+The correction is exact when the weights a_t do not depend on the targets: a zero or
+rolling-mean benchmark, or a benchmark on exogenous regressors. When the benchmark regresses
+on lags of the target (an AR or HAR benchmark), the weights depend on the innovations they
+multiply and d^NC is miscentred; see Fallahgoul (2026b), "Testing High-Dimensional Forecasts
+against Autoregressive Benchmarks".
 """
 import math
+import warnings
 
 import numpy as np
 
@@ -61,7 +70,9 @@ def ridge_increment_weights(X, s, z, H=None):
 
 
 def sigma2_window(Ywin, Hwin=None):
-    """Window-residual estimator ||M_t Y_{t-1}||^2 / (T - q).
+    """Kept for compatibility with 0.1-0.2; compare now uses sigma2_global.
+
+    Window-residual estimator ||M_t Y_{t-1}||^2 / (T - q).
 
     Ywin (n, T) training targets for each origin; Hwin (n, T, q) benchmark regressors, or
     None for a rolling-mean benchmark (q = 1).
@@ -80,7 +91,9 @@ def sigma2_window(Ywin, Hwin=None):
 
 
 def sigma2_difference(y):
-    """Difference estimator (1/2n) sum (y_t - y_{t-1})^2 and the per-period terms
+    """Kept for compatibility with 0.1-0.2; compare now uses sigma2_global.
+
+    Difference estimator (1/2n) sum (y_t - y_{t-1})^2 and the per-period terms
     h_t = (y_t - y_{t-1})^2 / 2 that enter the long-run variance. The first h_t is set to the
     mean of the rest."""
     y = np.asarray(y, float)
@@ -89,19 +102,19 @@ def sigma2_difference(y):
     return 0.5 * np.mean(np.diff(y) ** 2), h
 
 
-def cc_test(y, yhat1, yhat2, psi, sigma2, bandwidth=None, influence=None, crit=CRIT_5):
-    """The noise-corrected test.
+def nc_test(y, yhat1, yhat2, psi, sigma2, bandwidth=None, influence=None, crit=CRIT_5):
+    """The noise-corrected test with a Bartlett long-run variance.
 
     y, yhat1, yhat2, psi  length-n arrays aligned on forecast origin.
     sigma2     scalar (a global estimator or a known value) or length-n array (window
                estimator).
     bandwidth  Bartlett bandwidth; None uses default_bandwidth(n).
     influence  per-period terms h_t of a GLOBAL variance estimator. When given, the long-run
-               variance is that of d^CC_t - mean + mean(Psihat)(h_t - mean(h)). Leave None for
+               variance is that of d^NC_t - mean + mean(Psihat)(h_t - mean(h)). Leave None for
                a known sigma2 or for the window estimator, whose estimation error is already
-               part of d^CC_t.
-    Returns the mean differential, its long-run variance, t_CC, its one-sided p-value and
-    the decision.
+               part of d^NC_t.
+    Returns the mean differential, its long-run variance, t_NC, its one-sided p-value and
+    the decision. For the paper's primary, bandwidth-free studentisation use nc_plugin.
     """
     y, yhat1, yhat2, psi = (np.asarray(v, float) for v in (y, yhat1, yhat2, psi))
     if bandwidth is None:
@@ -147,5 +160,110 @@ def sanity_ratio(yhat1, yhat2, psi, sigma2):
 
 
 def intersection(test_a, test_b):
-    """Reject only if both tests reject."""
+    """Kept for compatibility with 0.1-0.2 (the intersection rule is no longer used). Reject only if both tests reject."""
     return bool(test_a["reject"] and test_b["reject"])
+
+
+def cc_test(*args, **kwargs):
+    """Deprecated name of nc_test (the test was called CC before version 0.3.0)."""
+    warnings.warn("cc_test is deprecated; use nc_test (same arguments)", DeprecationWarning,
+                  stacklevel=2)
+    return nc_test(*args, **kwargs)
+
+
+def sigma2_global(y, benchmark="mean", H=None):
+    """Full-sample variance estimator sigma2 = Y'QY and its per-period influence terms.
+
+    benchmark 'zero': Q = I/N, residuals r = y.
+    benchmark 'mean': Q = (I - 11'/N)/(N - 1), residuals r = y - mean(y).
+    H (N, q) array: residuals of the full-sample regression of y on H, Q = M_H/(N - q).
+    Returns (sigma2, r, h): r the residual vector and h_t the influence terms used by nc_test,
+    h_t = r_t^2 - sigma2, or r_t^2 N/(N - q) - sigma2 for a regression on H.
+    """
+    y = np.asarray(y, float).ravel()
+    N = len(y)
+    if H is not None:
+        H = np.asarray(H, float).reshape(N, -1)
+        r = y - H @ np.linalg.lstsq(H, y, rcond=None)[0]
+        q = H.shape[1]
+    elif benchmark == "zero":
+        r, q = y.copy(), 0
+    elif benchmark == "mean":
+        r, q = y - y.mean(), 1
+    else:
+        raise ValueError("benchmark must be 'zero' or 'mean', or pass H")
+    s2 = float(r @ r / (N - q))
+    return s2, r, (r ** 2 * N / (N - q) if H is not None else r ** 2) - s2
+
+
+def nc_plugin(y, origin, weights, benchmark="mean", crit=CRIT_5):
+    """The noise-corrected test with the plug-in variance of Theorems 2 and 3 of the paper.
+
+    y        (N,) the full target series; the variance estimator uses all of it.
+    origin   (n,) indices of the forecast targets, each at least T.
+    weights  (n, T) increment weights: yhat2_t - yhat1_t = weights[i] @ y[origin[i]-T:origin[i]].
+    benchmark  'zero' (yhat1 = 0) or 'mean' (yhat1 = mean of the same T observations).
+
+    With sigma2 = Y'QY (sigma2_global), the statistic sqrt(n) mean(d^NC) is the quadratic
+    form Y'BY with B = n^{-1/2} sum_t (c_t a_t' + a_t c_t' - a_t a_t') + n^{-1/2} sum_t Psihat_t Q,
+    where c_t selects the target minus the benchmark weights. Its variance at the sharp null
+    is 2 sigma^4 ||B||_F^2 + kappa_4 sum_s B_ss^2, estimated by plugging in sigma2 and the
+    sample fourth cumulant. B is banded with bandwidth T, so the cost is O(n T^2) time and
+    O(N T) memory. No bandwidth is chosen.
+
+    Returns a dict with the mean differential, the variance, t_NC, its one-sided p-value, the
+    decision and sigma2.
+    """
+    y = np.asarray(y, float).ravel()
+    origin = np.asarray(origin, int).ravel()
+    A = np.atleast_2d(np.asarray(weights, float))
+    N, (n, T) = len(y), A.shape
+    if len(origin) != n:
+        raise ValueError("origin and weights must have the same number of rows")
+    if origin.min() < T or origin.max() >= N:
+        raise ValueError("each origin must satisfy T <= origin < len(y)")
+    if benchmark not in ("zero", "mean"):
+        raise ValueError("the plug-in variance covers the 'zero' and 'mean' benchmarks")
+    s2, r, _ = sigma2_global(y, benchmark)
+    k4 = float(np.mean(r ** 4) - 3.0 * s2 ** 2)
+    lo = origin - T
+    win = np.stack([y[l:l + T] for l in lo])
+    yhat1 = np.zeros(n) if benchmark == "zero" else win.mean(1)
+    yt = y[origin]
+    e1 = yt - yhat1
+    e2 = e1 - np.einsum("ij,ij->i", A, win)
+    psi = np.einsum("ij,ij->i", A, A)
+    d = e1 ** 2 - e2 ** 2 + s2 * psi
+    # banded B0 = sum_t (c a' + a c' - a a'), stored as band[j, k - j + T]
+    band = np.zeros((N, 2 * T + 1))
+    I = np.arange(T + 1)
+    rows_l, cols_l = np.meshgrid(I, I, indexing="ij")
+    off = (cols_l - rows_l) + T
+    c = np.zeros(T + 1); c[T] = 1.0
+    if benchmark == "mean":
+        c[:T] = -1.0 / T
+    a = np.zeros(T + 1)
+    for i in range(n):
+        a[:T] = A[i]
+        S = np.outer(c, a)
+        S = S + S.T - np.outer(a, a)
+        band[lo[i] + rows_l, off] += S
+    sq = math.sqrt(n)
+    fro0 = float((band ** 2).sum()) / n
+    tr0 = float(band[:, T].sum()) / sq
+    diag0 = band[:, T] / sq
+    kap = float(psi.sum()) / sq
+    if benchmark == "zero":
+        cc = kap / N
+        fro = fro0 + 2 * cc * tr0 + N * cc ** 2
+        diag = diag0 + cc
+    else:
+        tot0 = float(band.sum()) / sq
+        cc, dd = kap / (N - 1), kap / (N * (N - 1))
+        fro = fro0 + 2 * cc * tr0 - 2 * dd * tot0 + cc ** 2 * N - 2 * cc * dd * N + dd ** 2 * N ** 2
+        diag = diag0 + cc - dd
+    V = max(2.0 * s2 ** 2 * fro + k4 * float(diag @ diag), 1e-14)
+    t = sq * d.mean() / math.sqrt(V)
+    p = 0.5 * math.erfc(t / math.sqrt(2.0))
+    return dict(mean=float(d.mean()), variance=float(V), t=float(t), p_value=float(p),
+                reject=bool(t > crit), sigma2=s2)
