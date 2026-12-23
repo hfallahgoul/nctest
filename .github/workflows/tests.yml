@@ -13,5 +13,6 @@ jobs:
           python-version: ${{ matrix.python-version }}
       - run: pip install .[test]
       - run: pytest -q
+      - run: python examples/ridge_example.py
       - run: python examples/har_example.py
       - run: python examples/dm_cw_example.py

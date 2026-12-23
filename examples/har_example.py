@@ -1,6 +1,8 @@
 """HAR benchmark against HAR plus 24 extra lags, on a simulated long-memory series.
 
-Replace x with the log of your own daily realized variance.
+The HAR regresses on lags of the target, so the fixed-weight correction is miscentred in this
+design (Fallahgoul 2026b) and compare prints a note saying so; the example shows the mechanics
+only. Replace x with the log of your own daily realized variance.
     python examples/har_example.py
 """
 import numpy as np

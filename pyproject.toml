@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "nctest"
-version = "0.2.0"
+version = "0.3.0"
 description = "Noise-corrected tests of predictive ability for high-dimensional forecasting models"
 readme = "README.md"
 license = "MIT"
@@ -13,7 +13,7 @@ authors = [{name = "Hasan Fallahgoul"}]
 requires-python = ">=3.9"
 dependencies = ["numpy>=1.22"]
 keywords = ["forecast evaluation", "predictive ability", "Clark-West", "Diebold-Mariano",
-            "ridge regression", "realized volatility", "econometrics"]
+            "ridge regression", "noise-corrected test", "econometrics"]
 classifiers = [
     "Programming Language :: Python :: 3",
     "Intended Audience :: Science/Research",
@@ -27,7 +27,9 @@ test = ["pytest"]
 Homepage = "https://github.com/hfallahgoul/nctest"
 Issues = "https://github.com/hfallahgoul/nctest/issues"
 Paper = "https://www.hfallahgoul.com/research"
-Replication = "https://github.com/hfallahgoul/noise-corrected-tests"
+Changelog = "https://github.com/hfallahgoul/nctest/blob/main/CHANGELOG.md"
+"Replication (Paper 1)" = "https://github.com/hfallahgoul/high-dimensional-forecast-tests"
+"Replication (Paper 2)" = "https://github.com/hfallahgoul/ar-benchmark-forecast-tests"
 
 [tool.setuptools.packages.find]
 where = ["src"]

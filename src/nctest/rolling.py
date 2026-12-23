@@ -14,6 +14,8 @@ class ForecastPath:
     yhat2    candidate forecasts
     psi      Psihat_t = ||a_t||^2
     sigma2_w window-residual variance of the benchmark, ||M_t Y||^2 / (T - q)
+    weights  (n, T) increment weights a_t on the window y[origin - T:origin]
+    benchmark 'zero', 'mean' or 'regressors'
     """
     origin: np.ndarray
     y: np.ndarray
@@ -24,6 +26,8 @@ class ForecastPath:
     window: int
     n_features: int
     penalty: float
+    weights: np.ndarray = None
+    benchmark: str = None
 
 
 def _benchmark_matrix(benchmark, N):
@@ -59,8 +63,8 @@ def rolling_ridge(y, X, benchmark="mean", window=250, penalty=1.0, standardize=T
     standardize  scale X with each window's own mean and standard deviation (no look-ahead).
 
     The candidate forecast is yhat2_t = yhat1_t + a_t' Y with a_t = M Z (Z'MZ/T + zI)^{-1} s_t / T,
-    so the two models are nested and Psihat_t = ||a_t||^2 is exact. This is the design of
-    Section 6 of the paper.
+    so the two models are nested and Psihat_t = ||a_t||^2 is exact. The weights a_t are kept in
+    the returned path, so that the plug-in variance (nc_plugin) can be computed.
     """
     y = np.asarray(y, float).ravel()
     N = len(y)
@@ -83,6 +87,7 @@ def rolling_ridge(y, X, benchmark="mean", window=250, penalty=1.0, standardize=T
 
     n = N - T
     yb, yh, psi, s2w = (np.empty(n) for _ in range(4))
+    W = np.empty((n, T))
     for i in range(n):
         Y, Xe, s = y[i:i + T], X[i:i + T], X[i + T]
         if standardize:
@@ -104,5 +109,8 @@ def rolling_ridge(y, X, benchmark="mean", window=250, penalty=1.0, standardize=T
             a = np.linalg.solve(Z @ Z.T / T + z * np.eye(T), Z @ s) / T
         yh[i] = yb[i] + a @ Y
         psi[i] = a @ a
+        W[i] = a
+    kind = benchmark if isinstance(benchmark, str) else "regressors"
     return ForecastPath(origin=np.arange(T, N), y=y[T:], yhat1=yb, yhat2=yh, psi=psi,
-                        sigma2_w=s2w, window=T, n_features=P, penalty=z)
+                        sigma2_w=s2w, window=T, n_features=P, penalty=z, weights=W,
+                        benchmark=kind)

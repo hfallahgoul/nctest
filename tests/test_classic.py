@@ -108,8 +108,9 @@ def test_result_prints_and_exports():
 
 def test_compare_reports_p_values():
     y, f1, f2 = _forecasts()
-    res = nctest.from_forecasts(y, f1, f2, psi=np.full(len(y), 0.05),
-                                sigma2_w=np.ones(len(y)))
+    res = nctest.from_forecasts(y, f1, f2, psi=np.full(len(y), 0.05), sigma2=1.0)
     assert res.p_DM == pytest.approx(nctest.dm_test(y, f1, f2).p_value)
     assert res.p_CW == pytest.approx(nctest.cw_test(y, f1, f2).p_value)
-    assert 0 <= res.p_CC_window <= 1 and "p-value" in str(res)
+    assert 0 <= res.p_NC <= 1 and "p-value" in str(res)
+    old = nctest.from_forecasts(y, f1, f2, psi=np.full(len(y), 0.05), sigma2_w=np.ones(len(y)))
+    assert old.t_NC == pytest.approx(res.t_NC)
